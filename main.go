@@ -13,7 +13,14 @@ import (
 	"github.com/vanvonvan/inkwell/internal/ui"
 )
 
+// Version is set by the build.
+var Version = "dev"
+
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
+		fmt.Println("Inkwell", Version)
+		return
+	}
 	var st *store.Store
 	var startErr error
 	if path, err := store.Path(); err != nil {

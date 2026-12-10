@@ -156,6 +156,19 @@ func (h *host) Update() error {
 	h.done = true
 	r := render.New()
 	for _, name := range h.only {
+		if slices.Contains(ui.Arts, name) {
+			w, hh := 1024, 1024
+			switch name {
+			case "banner":
+				w, hh = 1600, 520
+			case "social-preview":
+				w, hh = 1280, 640
+			}
+			img := ebiten.NewImage(w, hh)
+			ui.PaintArt(name, img)
+			h.save(img, name)
+			continue
+		}
 		if slices.Contains(ui.Stages, name) {
 			img := ebiten.NewImage(h.w, h.h)
 			dir, _ := os.MkdirTemp("", "inkwell-shot")
