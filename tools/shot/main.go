@@ -26,6 +26,7 @@ import (
 	"github.com/vanvonvan/inkwell/internal/game"
 	"github.com/vanvonvan/inkwell/internal/ink"
 	"github.com/vanvonvan/inkwell/internal/render"
+	"github.com/vanvonvan/inkwell/internal/ui"
 )
 
 type host struct {
@@ -155,6 +156,17 @@ func (h *host) Update() error {
 	h.done = true
 	r := render.New()
 	for _, name := range h.only {
+		if slices.Contains(ui.Stages, name) {
+			img := ebiten.NewImage(h.w, h.h)
+			dir, _ := os.MkdirTemp("", "inkwell-shot")
+			if err := ui.Stage(name, img, dir); err != nil {
+				h.err = err
+				return ebiten.Termination
+			}
+			os.RemoveAll(dir)
+			h.save(img, name)
+			continue
+		}
 		if !slices.Contains(scenes, name) {
 			h.err = fmt.Errorf("no scene %q; scenes are %v", name, scenes)
 			return ebiten.Termination
@@ -225,7 +237,7 @@ func main() {
 	flag.Parse()
 	h.only = flag.Args()
 	if len(h.only) == 0 {
-		h.only = scenes
+		h.only = append(append([]string{}, ui.Stages...), scenes...)
 	}
 	ebiten.SetWindowVisible(false)
 	if err := ebiten.RunGame(h); err != nil {

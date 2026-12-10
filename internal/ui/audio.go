@@ -10,7 +10,7 @@ import (
 
 // Hear turns one tick's game events into sounds, panned to where they
 // happened. Shots are thinned so the brush never drowns the music.
-func Hear(e *sound.Engine, r *game.Run, tick int) {
+func Hear(e interface{ Play(sound.Event) }, r *game.Run, tick int) {
 	panOf := func(x float64) float64 { return (x/ink.W*2 - 1) * 0.8 }
 	for _, ev := range r.Events {
 		s := sound.Event{Pan: panOf(ev.X)}

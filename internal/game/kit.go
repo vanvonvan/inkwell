@@ -72,7 +72,7 @@ var Upgrades = [NumUpgrades]UpgradeInfo{
 	SplitBrush: {"Split brush", "Two more shots in a fan", 3, ink.Gold, func(k *Kit, _ *Player) { k.Shots += 2; k.Spread += 0.05 }},
 	HeavyInk:   {"Heavy ink", "Shots hit 40% harder and splash wider", 3, ink.Crimson, func(k *Kit, _ *Player) { k.ShotDamage *= 1.4; k.Splash *= 1.25 }},
 	QuickHand:  {"Quick hand", "Paint 30% faster", 3, ink.Gold, func(k *Kit, _ *Player) { k.FireRate *= 1.3 }},
-	LongStroke: {"Long stroke", "Faster shots that pass through a creature", 2, ink.Indigo, func(k *Kit, _ *Player) { k.ShotSpeed *= 1.35; k.Pierce++ }},
+	LongStroke: {"Long stroke", "Faster shots that pass through a creature", 2, ink.Violet, func(k *Kit, _ *Player) { k.ShotSpeed *= 1.35; k.Pierce++ }},
 	Whirlpool:  {"Whirlpool", "A wider swirl, ready sooner", 3, ink.Indigo, func(k *Kit, _ *Player) { k.SwirlRadius *= 1.3; k.SwirlWait *= 0.8 }},
 	Riptide:    {"Riptide", "Your swirl tears at the creatures it catches", 2, ink.Violet, func(k *Kit, _ *Player) { k.SwirlHurt += 18 }},
 	DashOfGold: {"Dash of gold", "Dashes leave gold that washes ink away, and come back sooner", 2, ink.Gold, func(k *Kit, _ *Player) { k.DashGold = true; k.DashWait *= 0.75 }},

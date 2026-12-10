@@ -2,6 +2,7 @@ package render
 
 import (
 	_ "embed"
+	"image"
 	"image/color"
 	"math"
 
@@ -28,6 +29,7 @@ const (
 	shDart
 	shFlat
 	shLift
+	shStroke
 )
 
 // Absorb is each pigment's absorbance of red, green and blue light, as in
@@ -211,13 +213,17 @@ func (p *Painter) spine(k *game.Player, n int, gap float64) [][2]float64 {
 	return out
 }
 
-// batch collects quads for one draw.
+// batch collects quads for one draw. Sheet cells map to screen pixels as
+// ox + x*scale, oy + y*scale.
 type batch struct {
-	vs []ebiten.Vertex
-	is []uint16
-	r  *Renderer
-	ox float64 // shake, pixels
-	oy float64
+	vs     []ebiten.Vertex
+	is     []uint16
+	scale  float64
+	ox, oy float64
+}
+
+func (r *Renderer) newBatch(vs []ebiten.Vertex, is []uint16, shakeX, shakeY float64) *batch {
+	return &batch{vs: vs[:0], is: is[:0], scale: r.Scale, ox: r.OffX + shakeX, oy: r.OffY + shakeY}
 }
 
 // quad adds a body at sheet position x, y with radius rad (cells), turned
@@ -226,17 +232,19 @@ func (b *batch) quad(x, y, rad, angle, ext float64, ab [3]float32, density float
 	if density <= 0 || rad <= 0 {
 		return
 	}
-	cx, cy := b.r.ToScreen(x, y)
-	cx += b.ox
-	cy += b.oy
-	s := rad * ext * b.r.Scale
+	b.quadPx(b.ox+x*b.scale, b.oy+y*b.scale, rad*ext*b.scale, rad*ext*b.scale, ext, ext, angle, ab, density, shape, seed, flash, spin)
+}
+
+// quadPx adds a quad centred at cx, cy in pixels, sx by sy pixels from its
+// centre, its local coordinates reaching ex by ey.
+func (b *batch) quadPx(cx, cy, sx, sy, ex, ey, angle float64, ab [3]float32, density float32, shape int, seed, flash, spin float64) {
 	c, sn := math.Cos(angle), math.Sin(angle)
 	base := uint16(len(b.vs))
 	for _, k := range [4][2]float64{{-1, -1}, {1, -1}, {-1, 1}, {1, 1}} {
-		lx, ly := k[0]*s, k[1]*s
+		lx, ly := k[0]*sx, k[1]*sy
 		b.vs = append(b.vs, ebiten.Vertex{
 			DstX: float32(cx + lx*c - ly*sn), DstY: float32(cy + lx*sn + ly*c),
-			SrcX: float32(k[0] * ext), SrcY: float32(k[1] * ext),
+			SrcX: float32(k[0] * ex), SrcY: float32(k[1] * ey),
 			ColorR: ab[0], ColorG: ab[1], ColorB: ab[2], ColorA: density,
 			Custom0: float32(shape), Custom1: float32(seed), Custom2: float32(flash), Custom3: float32(spin),
 		})
@@ -252,15 +260,9 @@ var shapeOf = [game.NumKinds]int{
 // DrawActors paints the creatures, the koi, the shots and darts and the
 // effects over the sheet.
 func (r *Renderer) DrawActors(dst *ebiten.Image, run *game.Run, p *Painter) {
-	if r.brush == nil {
-		sh, err := ebiten.NewShader(brushSrc)
-		if err != nil {
-			panic(err)
-		}
-		r.brush = sh
-	}
-	b := &batch{r: r, vs: r.vbuf[:0], is: r.ibuf[:0], ox: p.ShakeX, oy: p.ShakeY}
-	lift := &batch{r: r, vs: r.lvbuf[:0], is: r.libuf[:0], ox: p.ShakeX, oy: p.ShakeY}
+	r.ensureBrush()
+	b := r.newBatch(r.vbuf, r.ibuf, p.ShakeX, p.ShakeY)
+	lift := r.newBatch(r.lvbuf, r.libuf, p.ShakeX, p.ShakeY)
 	t := r.Time
 
 	// The boss's arms first, beneath its body.
@@ -287,8 +289,10 @@ func (r *Renderer) DrawActors(dst *ebiten.Image, run *game.Run, p *Painter) {
 			last := float64(len(a.P) - 1)
 			for j := len(a.P) - 1; j >= 1; j-- {
 				q, q0 := a.P[j], a.P[j-1]
-				// Two discs a joint, so the arm reads as one stroke.
-				for h := 0.0; h < 1; h += 0.34 {
+				// Discs close enough that the arm reads as one stroke.
+				tipRad := 2.1 - 1.6*float64(j)/last
+				step := math.Min(0.5, tipRad*0.35/game.ArmSeg)
+				for h := 0.0; h < 1; h += step {
 					f := (float64(j) - h) / last
 					rad := 2.1 - 1.6*f
 					x, y := q[0]+(q0[0]-q[0])*h, q[1]+(q0[1]-q[1])*h
@@ -369,7 +373,7 @@ func (r *Renderer) DrawActors(dst *ebiten.Image, run *game.Run, p *Painter) {
 		b.quad(g.X(), g.Y(), game.PlayerRadius*1.1, g.heading, 1.3, Absorb[ink.Gold], float32(0.7*f), shDisc, 4, 0, 0)
 	}
 	p.lift = lift
-	r.koi(b, run, p)
+	koi(b, &run.P, p, t)
 	p.lift = nil
 
 	for _, f := range p.effects {
@@ -388,21 +392,8 @@ func (r *Renderer) DrawActors(dst *ebiten.Image, run *game.Run, p *Painter) {
 		dst.DrawTrianglesShader(lift.vs, lift.is, r.brush, lop)
 	}
 	r.lvbuf, r.libuf = lift.vs, lift.is
-	bd := dst.Bounds()
-	if r.glaze == nil || r.glaze.Bounds().Size() != bd.Size() {
-		if r.glaze != nil {
-			r.glaze.Deallocate()
-		}
-		r.glaze = ebiten.NewImage(bd.Dx(), bd.Dy())
-	}
-	r.glaze.Fill(color.White)
-	op := &ebiten.DrawTrianglesShaderOptions{Blend: glazeMin}
-	op.Uniforms = map[string]any{"Time": float32(t)}
-	r.glaze.DrawTrianglesShader(b.vs, b.is, r.brush, op)
+	r.glazeOnto(dst, b)
 	r.vbuf, r.ibuf = b.vs, b.is
-	gop := &ebiten.DrawImageOptions{Blend: multiply}
-	gop.GeoM.Translate(float64(bd.Min.X), float64(bd.Min.Y))
-	dst.DrawImage(r.glaze, gop)
 }
 
 func (g ghost) X() float64 { return g.x }
@@ -410,12 +401,11 @@ func (g ghost) Y() float64 { return g.y }
 
 // koi paints the gold koi: a body that follows its path and undulates,
 // spots, fins, a fanned tail and two eyes.
-func (r *Renderer) koi(b *batch, run *game.Run, p *Painter) {
-	k := &run.P
+func koi(b *batch, k *game.Player, p *Painter, now float64) {
 	const n = 9
 	sp := p.spine(k, n, game.PlayerRadius*0.95)
 	flash := 0.0
-	if k.Guard > 0 && k.DashLeft <= 0 && math.Sin(r.Time*40) > 0 {
+	if k.Guard > 0 && k.DashLeft <= 0 && math.Sin(now*40) > 0 {
 		flash = 0.55
 	}
 	if k.Hurt < 0.12 {
@@ -442,7 +432,7 @@ func (r *Renderer) koi(b *batch, run *game.Run, p *Painter) {
 	}
 	R := game.PlayerRadius * 1.25
 	// Lift the paint round the koi so it always reads.
-	for i := 0; i < n; i += 2 {
+	for i := 0; i < n && p.lift != nil; i += 2 {
 		p.lift.quad(pts[i][0], pts[i][1], R*prof[i]*2.2, 0, 1, koiFin, 0.4, shLift, 0, 0, 0)
 	}
 	// Shadow beneath.
@@ -487,4 +477,99 @@ func (r *Renderer) koi(b *batch, run *game.Run, p *Painter) {
 		ey := pts[0][1] + math.Sin(h)*R*0.45 + math.Cos(h)*side*R*0.48
 		b.quad(ex, ey, R*0.17, 0, 1.3, sumi, 3, shDisc, 9, 0, 0)
 	}
+}
+
+// glazeOnto paints a batch into the glaze, keeping the darkest of
+// overlaps, then multiplies the glaze onto dst.
+func (r *Renderer) glazeOnto(dst *ebiten.Image, b *batch) {
+	r.ensureBrush()
+	if len(b.vs) == 0 {
+		return
+	}
+	// Only the part of the screen the batch touches.
+	bd := dst.Bounds()
+	x0, y0, x1, y1 := float32(math.Inf(1)), float32(math.Inf(1)), float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, v := range b.vs {
+		x0, y0 = min(x0, v.DstX), min(y0, v.DstY)
+		x1, y1 = max(x1, v.DstX), max(y1, v.DstY)
+	}
+	area := image.Rect(int(x0)-1, int(y0)-1, int(x1)+2, int(y1)+2).Intersect(bd)
+	if area.Empty() {
+		return
+	}
+	if r.glaze == nil || r.glaze.Bounds().Dx() < bd.Dx() || r.glaze.Bounds().Dy() < bd.Dy() {
+		if r.glaze != nil {
+			r.glaze.Deallocate()
+		}
+		r.glaze = ebiten.NewImage(bd.Dx(), bd.Dy())
+	}
+	// The glaze is used at the same place as dst, less dst's corner.
+	local := area.Sub(bd.Min)
+	g := r.glaze.SubImage(local).(*ebiten.Image)
+	g.Fill(color.White)
+	dx, dy := float32(bd.Min.X), float32(bd.Min.Y)
+	if dx != 0 || dy != 0 {
+		for i := range b.vs {
+			b.vs[i].DstX -= dx
+			b.vs[i].DstY -= dy
+		}
+	}
+	op := &ebiten.DrawTrianglesShaderOptions{Blend: glazeMin}
+	op.Uniforms = map[string]any{"Time": float32(r.Time)}
+	g.DrawTrianglesShader(b.vs, b.is, r.brush, op)
+	gop := &ebiten.DrawImageOptions{Blend: multiply}
+	gop.GeoM.Translate(float64(area.Min.X), float64(area.Min.Y))
+	dst.DrawImage(g, gop)
+}
+
+func (r *Renderer) ensureBrush() {
+	if r.brush == nil {
+		sh, err := ebiten.NewShader(brushSrc)
+		if err != nil {
+			panic(err)
+		}
+		r.brush = sh
+	}
+}
+
+// Stroke paints a brush stroke w by h pixels centred at x, y, turned by
+// angle, straight onto dst: a menu's highlight, a bar of health.
+func (r *Renderer) Stroke(dst *ebiten.Image, x, y, w, h, angle float64, pig ink.Pigment, density float64, seed float64) {
+	r.StrokeAbsorb(dst, x, y, w, h, angle, Absorb[pig], density, seed)
+}
+
+// StrokeAbsorb is Stroke with any colour of pigment.
+func (r *Renderer) StrokeAbsorb(dst *ebiten.Image, x, y, w, h, angle float64, ab [3]float32, density float64, seed float64) {
+	r.ensureBrush()
+	b := &batch{}
+	b.quadPx(x, y, w/2, h/2, 1, 1, angle, ab, float32(density), shStroke, seed, 0, w/h)
+	op := &ebiten.DrawTrianglesShaderOptions{Blend: multiply}
+	op.Uniforms = map[string]any{"Time": float32(r.Time)}
+	dst.DrawTrianglesShader(b.vs, b.is, r.brush, op)
+}
+
+// Blot paints a round drop of pigment, r pixels across, at x, y.
+func (r *Renderer) Blot(dst *ebiten.Image, x, y, rad float64, pig ink.Pigment, density float64) {
+	b := &batch{scale: 1, ox: x, oy: y}
+	b.quad(0, 0, rad, 0, 1.3, Absorb[pig], float32(density), shDisc, x*0.01, 0, 0)
+	r.glazeOnto(dst, b)
+}
+
+// Icon paints one creature, or the koi (kind < 0), at x, y in pixels, with
+// px pixels to a cell.
+func (r *Renderer) Icon(dst *ebiten.Image, kind game.Kind, x, y, px, facing float64) {
+	b := &batch{scale: px, ox: x, oy: y}
+	if kind < 0 {
+		k := &game.Player{Heading: facing, Hurt: 1}
+		koi(b, k, &Painter{phase: r.Time * 3}, r.Time)
+	} else {
+		info := &game.Kinds[kind]
+		b.scale = px * math.Min(1, 2.6/info.R) // big creatures are drawn smaller
+		rad := info.R * 1.3
+		if kind == game.Quill {
+			rad = info.R * 1.6
+		}
+		b.quad(0, 0, rad, facing, 1.4, Absorb[info.Pig], 1.9, shapeOf[kind], float64(kind)*0.37, 0, r.Time*2.2)
+	}
+	r.glazeOnto(dst, b)
 }

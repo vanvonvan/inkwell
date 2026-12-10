@@ -112,6 +112,12 @@ func (r *Run) emit(k EventKind, x, y, size float64, who Kind) {
 	r.Events = append(r.Events, Event{k, x, y, size, who})
 }
 
+// SkipWave forgets the creatures still due on this page, for tests.
+func (r *Run) SkipWave() { r.wave.due, r.wave.boss = nil, false }
+
+// Begin jumps to a page, for the fight behind the title.
+func (r *Run) Begin(page int) { r.startPage(page) }
+
 // startPage lays a fresh sheet and plans the page's creatures.
 func (r *Run) startPage(page int) {
 	r.Page = page

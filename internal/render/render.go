@@ -123,7 +123,8 @@ var Desk = color.NRGBA{38, 34, 31, 255}
 
 // View is how the sheet should be shown.
 type View struct {
-	Reveal float64 // 0 while playing, 1 for the finished painting
+	Reveal         float64 // 0 while playing, 1 for the finished painting
+	ShakeX, ShakeY float64 // pixels
 }
 
 // DrawSheet paints the desk and the sheet.
@@ -140,7 +141,22 @@ func (r *Renderer) DrawSheet(dst *ebiten.Image, s *ink.Sim, v View) {
 		vector.FillRect(dst, float32(r.OffX)-g*0.6, float32(r.OffY)-g*0.2, float32(r.Scale*ink.W)+g*1.2, float32(r.Scale*ink.H)+g*1.4,
 			color.NRGBA{0, 0, 0, 16}, false)
 	}
-	x0, y0 := float32(r.OffX), float32(r.OffY)
+	r.sheetQuad(dst, v)
+}
+
+// DrawSheetAt paints a sheet w pixels wide with its corner at x, y, over
+// whatever is beneath: a finished painting in its frame.
+func (r *Renderer) DrawSheetAt(dst *ebiten.Image, s *ink.Sim, x, y, w float64, v View) {
+	r.upload(s)
+	sc, ox, oy := r.Scale, r.OffX, r.OffY
+	r.Scale, r.OffX, r.OffY = w/ink.W, x, y
+	r.sheetQuad(dst, v)
+	r.Scale, r.OffX, r.OffY = sc, ox, oy
+}
+
+// sheetQuad runs the paint shader over the sheet's place.
+func (r *Renderer) sheetQuad(dst *ebiten.Image, v View) {
+	x0, y0 := float32(r.OffX+v.ShakeX), float32(r.OffY+v.ShakeY)
 	x1, y1 := x0+float32(r.Scale*ink.W), y0+float32(r.Scale*ink.H)
 	vs := []ebiten.Vertex{
 		{DstX: x0, DstY: y0, SrcX: 0, SrcY: 0, ColorR: 1, ColorG: 1, ColorB: 1, ColorA: 1},
@@ -153,7 +169,7 @@ func (r *Renderer) DrawSheet(dst *ebiten.Image, s *ink.Sim, v View) {
 	op.Uniforms = map[string]any{
 		"Time":   float32(r.Time),
 		"Scale":  float32(r.Scale),
-		"Offset": []float32{float32(r.OffX), float32(r.OffY)},
+		"Offset": []float32{float32(r.OffX + v.ShakeX), float32(r.OffY + v.ShakeY)},
 		"Sheet":  []float32{ink.W, ink.H},
 		"Reveal": float32(v.Reveal),
 	}
