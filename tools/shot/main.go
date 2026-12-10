@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"log"
 	"math"
@@ -20,7 +21,9 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
 
+	"github.com/vanvonvan/inkwell/internal/game"
 	"github.com/vanvonvan/inkwell/internal/ink"
 	"github.com/vanvonvan/inkwell/internal/render"
 )
@@ -32,9 +35,10 @@ type host struct {
 	only []string
 	done bool
 	err  error
+	run  *game.Run // the fight being pictured, for its markers
 }
 
-var scenes = []string{"wet", "dried"}
+var scenes = []string{"wet", "dried", "fight", "kraken"}
 
 // paintScene drops every pigment, then a swimmer stirs it, trailing gold,
 // and creatures burst here and there.
@@ -67,6 +71,53 @@ func paintScene(seconds float64) *ink.Sim {
 	return s
 }
 
+// fight lets the bot play a page for a while.
+func fight(page int, seconds float64) *game.Run {
+	r := game.NewRun(11)
+	for r.Page < page {
+		for r.Phase == game.Playing {
+			r.Step(game.Bot(r))
+		}
+		if r.Phase != game.Choosing {
+			break
+		}
+		r.Choose(0)
+	}
+	for i := 0; i < int(seconds*60) && r.Phase == game.Playing; i++ {
+		r.Step(game.Bot(r))
+	}
+	return r
+}
+
+// markers stands in for the creatures' pictures: plain discs and lines.
+func markers(img *ebiten.Image, rd *render.Renderer, r *game.Run) {
+	disc := func(x, y, rad float64, c color.Color) {
+		sx, sy := rd.ToScreen(x, y)
+		vector.FillCircle(img, float32(sx), float32(sy), float32(rad*rd.Scale), c, true)
+	}
+	for _, c := range r.Creatures {
+		for _, a := range c.Arms {
+			if a.Cut {
+				continue
+			}
+			for j := 1; j < len(a.P); j++ {
+				x0, y0 := rd.ToScreen(a.P[j-1][0], a.P[j-1][1])
+				x1, y1 := rd.ToScreen(a.P[j][0], a.P[j][1])
+				vector.StrokeLine(img, float32(x0), float32(y0), float32(x1), float32(y1), float32(rd.Scale*1.6*(1-float64(j)/14)), color.RGBA{40, 30, 90, 255}, true)
+			}
+		}
+		disc(c.X, c.Y, c.R, color.RGBA{60, 40, 70, 200})
+	}
+	for _, d := range r.Darts {
+		disc(d.X, d.Y, 0.6, color.RGBA{30, 30, 80, 255})
+	}
+	for _, s := range r.Shots {
+		disc(s.X, s.Y, 0.5, color.RGBA{200, 140, 0, 255})
+	}
+	disc(r.P.X, r.P.Y, game.PlayerRadius, color.RGBA{230, 110, 20, 255})
+	log.Printf("page %d, %.0f s, %d creatures, %d darts, hp %.0f, kills %d", r.Page, r.PageTime, len(r.Creatures), len(r.Darts), r.P.HP, r.Kills)
+}
+
 func rand(seed uint64) func() float64 {
 	x := seed
 	return func() float64 {
@@ -84,6 +135,12 @@ func (h *host) scene(name string) (*ink.Sim, render.View) {
 		return paintScene(6), render.View{}
 	case "dried":
 		return paintScene(40), render.View{Reveal: 1}
+	case "fight":
+		h.run = fight(3, 25)
+		return h.run.Ink, render.View{}
+	case "kraken":
+		h.run = fight(5, 20)
+		return h.run.Ink, render.View{}
 	}
 	return nil, render.View{}
 }
@@ -117,13 +174,9 @@ func (h *host) Update() error {
 			continue
 		}
 		r.DrawSheet(img, s, v)
-		if os.Getenv("TWICE") != "" {
-			px := make([]byte, 4)
-			img.SubImage(image.Rect(h.w/2, h.h/2, h.w/2+1, h.h/2+1)).(*ebiten.Image).ReadPixels(px)
-			log.Printf("%s first draw: %v", name, px)
-			r.DrawSheet(img, s, v)
-			img.SubImage(image.Rect(h.w/2, h.h/2, h.w/2+1, h.h/2+1)).(*ebiten.Image).ReadPixels(px)
-			log.Printf("%s second draw: %v", name, px)
+		if h.run != nil {
+			markers(img, r, h.run)
+			h.run = nil
 		}
 		h.save(img, name)
 	}
