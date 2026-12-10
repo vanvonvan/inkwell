@@ -212,14 +212,13 @@ func (a *App) drawTitle(dst *ebiten.Image, k float64) {
 	// Lift the paint behind the words so they read over the fight.
 	sx, sy := a.r.OffX, a.r.OffY
 	sw, sh := a.r.Scale*ink.W, a.r.Scale*ink.H
-	w := math.Max(560*k, f.w*0.42) - sx
+	w := math.Min(sw, math.Max(560*k, sw*0.45))
 	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 	op.GeoM.Scale(w/float64(liftRamp().Bounds().Dx()), (sh-6*k)/float64(liftRamp().Bounds().Dy()))
 	op.GeoM.Translate(sx, sy+3*k)
 	dst.DrawImage(liftRamp(), op)
-	_ = sw
-	x := math.Max(60*k, f.w*0.075)
-	y := f.h * 0.2
+	x := f.titleX()
+	y := sy + sh*0.16
 	drawCaps(dst, "a watercolour roguelite", x+4*k, y, 14*k, left, vermilion)
 	drawText(dst, "Inkwell", x-4*k, y+128*k, 138*k, serif, left, sumi)
 	seal(dst, x+textWidth("Inkwell", 138*k, serif)+12*k, y+40*k, 46*k, "I")
@@ -230,12 +229,12 @@ func (a *App) drawTitle(dst *ebiten.Image, k float64) {
 		a.row(dst, it, l, v, i == f.sel, k)
 	}
 	if f.saveErr != "" {
-		for i, l := range wrap(f.saveErr, 16*k, sans, w-x-40*k) {
-			drawText(dst, l, x, f.h-70*k+float64(i)*22*k, 16*k, sans, left, vermilion)
+		for i, l := range wrap(f.saveErr, 16*k, sans, sx+w-x-40*k) {
+			drawText(dst, l, x, sy+sh-70*k+float64(i)*22*k, 16*k, sans, left, vermilion)
 		}
 	} else if len(f.st.Best) > 0 {
 		b := f.st.Best[0]
-		drawCaps(dst, fmt.Sprintf("best %d · page %d · %s", b.Score, b.Page, b.Title), x+4*k, f.h-48*k, 12*k, left, muted)
+		drawCaps(dst, fmt.Sprintf("best %d · page %d · %s", b.Score, b.Page, b.Title), x+4*k, sy+sh-36*k, 12*k, left, muted)
 	}
 }
 
@@ -333,7 +332,7 @@ func (a *App) drawHUD(dst *ebiten.Image, k float64) {
 	cd(x0+200*k, "dash", f.binds.short(actDash), p.DashT, r.Kit.DashWait, ink.Gold)
 	// The boss.
 	if b := r.Boss; b != nil {
-		w := math.Min(560*k, f.w*0.4)
+		w := math.Min(560*k, f.sheet().w*0.4)
 		x := f.w/2 - w/2
 		haloCaps(dst, "the kraken", f.w/2, y0+14*k, 14*k, center, sumi)
 		a.r.Stroke(dst, f.w/2, y0+38*k, w, 18*k, 0, ink.Sepia, 0.25, 7)
@@ -366,9 +365,10 @@ func (a *App) drawHUD(dst *ebiten.Image, k float64) {
 		case r.Page == 1:
 			sub = "Paint them out"
 		}
-		halo(dst, name, f.w/2, f.h*0.36, 72*k, serif, center, alpha(sumi, al))
+		by := f.sheet().y + f.sheet().h*0.36
+		halo(dst, name, f.w/2, by, 72*k, serif, center, alpha(sumi, al))
 		if sub != "" {
-			haloCaps(dst, sub, f.w/2, f.h*0.36+38*k, 15*k, center, alpha(vermilion, al))
+			haloCaps(dst, sub, f.w/2, by+38*k, 15*k, center, alpha(vermilion, al))
 		}
 	}
 	if r.Page == 1 && r.Phase == game.Playing && f.banner < 60*12 {
@@ -665,13 +665,17 @@ func (a *App) drawView(dst *ebiten.Image, k float64) {
 	e := f.gallery[f.viewing%len(f.gallery)]
 	if img := a.thumb(e.file); img != nil {
 		b := img.Bounds()
-		s := math.Min((f.w-120*k)/float64(b.Dx()), (f.h-200*k)/float64(b.Dy()))
+		// The painting fills the paper above the hint and the button.
+		sh := f.sheet()
+		top, bottom := sh.y+28*k, sh.y+sh.h-136*k
+		s := math.Min((sh.w-80*k)/float64(b.Dx()), (bottom-top)/float64(b.Dy()))
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		op.GeoM.Scale(s, s)
-		op.GeoM.Translate((f.w-float64(b.Dx())*s)/2, 40*k)
+		op.GeoM.Translate((f.w-float64(b.Dx())*s)/2, top+(bottom-top-float64(b.Dy())*s)/2)
 		dst.DrawImage(img, op)
 	}
-	drawText(dst, fmt.Sprintf("%d of %d  ·  ‹ › to look through  ·  Esc to go back", f.viewing%len(f.gallery)+1, len(f.gallery)), f.w/2, f.h-100*k, 15*k, sans, center, alpha(paper, 0.6))
+	sh := f.sheet()
+	drawText(dst, fmt.Sprintf("%d of %d  ·  ‹ › to look through  ·  Esc to go back", f.viewing%len(f.gallery)+1, len(f.gallery)), f.w/2, sh.y+sh.h-104*k, 15*k, sans, center, alpha(paper, 0.7))
 	for i, it := range f.items() {
 		a.darkButton(dst, it, "Back", i == f.sel, false, k)
 	}

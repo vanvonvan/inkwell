@@ -411,3 +411,18 @@ func TestPaintingTitleAndComposite(t *testing.T) {
 		t.Fatal("a run without pages is untitled")
 	}
 }
+
+// The title's words and buttons stay on the paper whatever shape the window is.
+func TestTitleStaysOnThePaper(t *testing.T) {
+	f := testFlow(t)
+	for _, size := range [][2]float64{{1600, 1000}, {1908, 958}, {3000, 1000}, {900, 1200}, {800, 500}} {
+		f.w, f.h = size[0], size[1]
+		s := f.sheet()
+		for _, it := range f.items() {
+			r := it.r
+			if r.x < s.x || r.y < s.y || r.x+r.w > s.x+s.w || r.y+r.h > s.y+s.h {
+				t.Fatalf("at %v the button %d %+v leaves the paper %+v", size, it.id, r, s)
+			}
+		}
+	}
+}

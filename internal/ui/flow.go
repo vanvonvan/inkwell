@@ -8,6 +8,7 @@ import (
 
 	"github.com/vanvonvan/inkwell/internal/game"
 	"github.com/vanvonvan/inkwell/internal/ink"
+	"github.com/vanvonvan/inkwell/internal/render"
 	"github.com/vanvonvan/inkwell/internal/store"
 )
 
@@ -172,6 +173,19 @@ func newDemo(seed uint64) *game.Run {
 
 // k is the size of one design pixel: the screens are laid out for a 900
 // pixel tall window and scaled.
+// sheet is where the paper lies on the screen.
+func (f *flow) sheet() rect {
+	x, y, s := render.Fit(f.w, f.h)
+	return rect{x, y, s * ink.W, s * ink.H}
+}
+
+// titleX is the left edge of the title's words, inside the paper however
+// wide the window is.
+func (f *flow) titleX() float64 {
+	s := f.sheet()
+	return s.x + math.Max(50*f.k(), s.w*0.055)
+}
+
 func (f *flow) k() float64 { return math.Max(0.5, math.Min(f.h/900, f.w/1300)) }
 
 func (f *flow) volume() float64 {
@@ -683,7 +697,8 @@ func (f *flow) items() []item {
 	switch f.screen {
 	case scTitle:
 		ids := []int{idPaint, idDaily, idSeed, idGallery, idBest, idHelp, idControls, idQuit}
-		return column(math.Max(60*k, f.w*0.075), f.h*0.44, 360*k, 46*k, ids...)
+		s := f.sheet()
+		return column(f.titleX(), s.y+s.h*0.42, 360*k, 46*k, ids...)
 	case scPause:
 		ids := []int{idResume, idSound, idMusic, idFull, idHelp, idControls, idAbandon}
 		p := f.pausePanel()
@@ -735,7 +750,8 @@ func (f *flow) items() []item {
 			item{id: idBack, r: rect{p.x + 44*k + 3*(bw+14*k), y, bw, 50 * k}})
 		return out
 	case scView:
-		return []item{{id: idBack, r: rect{f.w/2 - 120*k, f.h - 84*k, 240 * k, 50 * k}}}
+		s := f.sheet()
+		return []item{{id: idBack, r: rect{f.w/2 - 120*k, s.y + s.h - 80*k, 240 * k, 50 * k}}}
 	case scBest:
 		p := f.bestPanel()
 		return []item{{id: idBack, r: rect{p.x + p.w/2 - 120*k, p.y + p.h - 84*k, 240 * k, 50 * k}}}
@@ -778,8 +794,9 @@ func column(x, y, w, rh float64, ids ...int) []item {
 // The panels each screen draws in, centred.
 func (f *flow) panel(w, h float64) rect {
 	k := f.k()
-	w, h = math.Min(w*k, f.w-32*k), math.Min(h*k, f.h-32*k)
-	return rect{(f.w - w) / 2, (f.h - h) / 2, w, h}
+	sh := f.sheet()
+	w, h = math.Min(w*k, sh.w-32*k), math.Min(h*k, sh.h-32*k)
+	return rect{sh.x + (sh.w-w)/2, sh.y + (sh.h-h)/2, w, h}
 }
 
 func (f *flow) pausePanel() rect    { return f.panel(520, 500) }

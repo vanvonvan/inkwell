@@ -58,10 +58,15 @@ func New() *Renderer {
 // with a margin of desk round it.
 func (r *Renderer) Layout(w, h int) {
 	r.screenW, r.screenH = w, h
-	m := math.Min(float64(w), float64(h)) * 0.035
-	r.Scale = math.Min((float64(w)-2*m)/ink.W, (float64(h)-2*m)/ink.H)
-	r.OffX = (float64(w) - r.Scale*ink.W) / 2
-	r.OffY = (float64(h) - r.Scale*ink.H) / 2
+	r.OffX, r.OffY, r.Scale = Fit(float64(w), float64(h))
+}
+
+// Fit places the sheet on a screen of w × h pixels: its top left corner and
+// how many pixels one cell of the sheet takes.
+func Fit(w, h float64) (x, y, scale float64) {
+	m := math.Min(w, h) * 0.035
+	scale = math.Min((w-2*m)/ink.W, (h-2*m)/ink.H)
+	return (w - scale*ink.W) / 2, (h - scale*ink.H) / 2, scale
 }
 
 // ToScreen turns a sheet position into screen pixels.

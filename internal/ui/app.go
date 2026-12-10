@@ -326,15 +326,16 @@ func (a *App) Layout(int, int) (int, int) { panic("LayoutF is used instead") }
 // with its title, at a size for keeping.
 func (a *App) painting() *ebiten.Image {
 	r := a.f.run
-	const w, h = 2000, 1400
+	// The sheet, then room under it for the title and caption.
+	const w, h = 2000, 1500
 	img := ebiten.NewImage(w, h)
 	img.Fill(matColour)
 	sim := SheetSim(Composite(r.Sheets))
 	a.r.DrawSheetAt(img, sim, 70, 70, w-140, render.View{Reveal: 1})
 	sh := float64(w-140) * float64(ink.H) / float64(ink.W)
 	seal(img, float64(w)-70-30-64, 70+sh-30-64, 64, "I")
-	drawText(img, a.f.title, w/2, 70+sh+110, 58, serif, center, sumi)
-	drawCaps(img, captionOf(a.f.result), w/2, 70+sh+170, 20, center, muted)
+	drawText(img, a.f.title, w/2, 70+sh+115, 58, serif, center, sumi)
+	drawCaps(img, captionOf(a.f.result), w/2, 70+sh+175, 20, center, muted)
 	return img
 }
 
