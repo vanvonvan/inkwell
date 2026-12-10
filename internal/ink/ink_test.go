@@ -102,16 +102,40 @@ func TestWetPaperFlowsAndDryPaperHoldsStill(t *testing.T) {
 	}
 }
 
-func TestBurstThrowsWaterOutAndSpins(t *testing.T) {
+// spread is how far ink lies from its centre, on average.
+func spread(f []float32) float64 {
+	cx, cy, t := centroid(f)
+	var m float64
+	for y := range H {
+		for x := range W {
+			v := float64(f[idx(x, y)])
+			m += v * math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy)
+		}
+	}
+	return m / t
+}
+
+func TestBurstThrowsInkOutAndSpins(t *testing.T) {
+	still, burst := New(), New()
+	for _, s := range []*Sim{still, burst} {
+		s.Soak(96, 60, 40, 1)
+		s.Splat(96, 60, 4, Crimson, 1, 1)
+	}
+	burst.Burst(96, 60, 12, 70, 40)
+	for range 40 {
+		still.Step(dt)
+		burst.Step(dt)
+	}
+	a, b := spread(still.Wet[Crimson]), spread(burst.Wet[Crimson])
+	if b < a*1.4 {
+		t.Fatalf("a burst should throw ink out: spread %.2f against %.2f", b, a)
+	}
+	// And it spins: clockwise flow is downward on the right of the centre.
 	s := New()
 	s.Soak(96, 60, 40, 1)
-	s.Burst(96, 60, 14, 30, 20)
-	u, v := s.VelAt(104, 60) // to the right of the centre
-	if u < 5 {
-		t.Fatalf("no outward flow: %.2f, %.2f", u, v)
-	}
-	if v < 3 {
-		t.Fatalf("no clockwise spin (down on the right): %.2f", v)
+	s.Burst(96, 60, 14, 0, 30)
+	if _, v := s.VelAt(102, 60); v < 3 {
+		t.Fatalf("no clockwise spin: %.2f", v)
 	}
 }
 

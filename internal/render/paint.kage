@@ -1,0 +1,183 @@
+//kage:unit pixels
+
+package main
+
+// The sheet: wet pigments, dry pigments and water, painted as watercolour
+// on cotton paper. Sources (each one texel per cell, same size):
+//   0: wet  gold, crimson, indigo, violet
+//   1: wet  viridian, sepia, water, -
+//   2: dry  gold, crimson, indigo, violet
+//   3: dry  viridian, sepia, rim, -
+// Amounts are stored as 1 - exp(-a).
+
+var Time float
+var Scale float  // screen pixels per cell
+var Offset vec2  // where the sheet's corner is on the screen
+var Sheet vec2   // the sheet's size in cells
+var Reveal float // 0 normal, 1 the finished painting: no gloss, warmer light
+
+func hash(p vec2) float {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+}
+
+func vnoise(p vec2) float {
+	i := floor(p)
+	f := fract(p)
+	u := f * f * (3 - 2*f)
+	a := hash(i)
+	b := hash(i + vec2(1, 0))
+	c := hash(i + vec2(0, 1))
+	d := hash(i + vec2(1, 1))
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
+}
+
+func fbm(p vec2) float {
+	v := 0.0
+	a := 0.5
+	for i := 0; i < 4; i++ {
+		v += a * vnoise(p)
+		p = p*2.03 + vec2(17.1, 9.2)
+		a *= 0.5
+	}
+	return v
+}
+
+// smooth2 is two octaves of noise: for warping, where finer detail would
+// only fray the edges into dust.
+func smooth2(p vec2) float {
+	return 0.67*vnoise(p) + 0.33*vnoise(p*2.1+vec2(5.3, 1.7))
+}
+
+func dec(v vec4) vec4 {
+	return -log(max(vec4(1)-v*0.996, vec4(0.004)))
+}
+
+// fetch reads all four sources at p (in cells), bilinearly.
+func fetch(p vec2) (vec4, vec4, vec4, vec4) {
+	q := clamp(p-0.5, vec2(0), Sheet-1.001)
+	i := floor(q)
+	f := q - i
+	o := imageSrc0Origin() + i + 0.5
+	a0 := imageSrc0UnsafeAt(o)
+	b0 := imageSrc0UnsafeAt(o + vec2(1, 0))
+	c0 := imageSrc0UnsafeAt(o + vec2(0, 1))
+	d0 := imageSrc0UnsafeAt(o + vec2(1, 1))
+	a1 := imageSrc1UnsafeAtFromSrc0Pos(o)
+	b1 := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(1, 0))
+	c1 := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(0, 1))
+	d1 := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(1, 1))
+	a2 := imageSrc2UnsafeAtFromSrc0Pos(o)
+	b2 := imageSrc2UnsafeAtFromSrc0Pos(o + vec2(1, 0))
+	c2 := imageSrc2UnsafeAtFromSrc0Pos(o + vec2(0, 1))
+	d2 := imageSrc2UnsafeAtFromSrc0Pos(o + vec2(1, 1))
+	a3 := imageSrc3UnsafeAtFromSrc0Pos(o)
+	b3 := imageSrc3UnsafeAtFromSrc0Pos(o + vec2(1, 0))
+	c3 := imageSrc3UnsafeAtFromSrc0Pos(o + vec2(0, 1))
+	d3 := imageSrc3UnsafeAtFromSrc0Pos(o + vec2(1, 1))
+	w0 := mix(mix(a0, b0, f.x), mix(c0, d0, f.x), f.y)
+	w1 := mix(mix(a1, b1, f.x), mix(c1, d1, f.x), f.y)
+	d2v := mix(mix(a2, b2, f.x), mix(c2, d2, f.x), f.y)
+	d3v := mix(mix(a3, b3, f.x), mix(c3, d3, f.x), f.y)
+	return w0, w1, d2v, d3v
+}
+
+// water reads just the paper's wetness and wet pigment, for the gloss.
+func water(p vec2) float {
+	q := clamp(p-0.5, vec2(0), Sheet-1.001)
+	i := floor(q)
+	f := q - i
+	o := imageSrc0Origin() + i + 0.5
+	a := imageSrc1UnsafeAtFromSrc0Pos(o).b
+	b := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(1, 0)).b
+	c := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(0, 1)).b
+	d := imageSrc1UnsafeAtFromSrc0Pos(o + vec2(1, 1)).b
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y)
+}
+
+// shape gives a soft-edged amount crisp, irregular watercolour edges.
+// A wash is fairly even inside and ends in a clean edge: compress the
+// amount so the middle flattens, and cut it off sharply.
+func shape(a vec4, n float) vec4 {
+	flat := 1.15 * (vec4(1) - exp(-a*2.6))
+	return flat * smoothstep(vec4(0.035), vec4(0.06), a+vec4((n-0.5)*0.03))
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	c := (dstPos.xy - imageDstOrigin() - Offset) / Scale // in cells
+
+	// The deckled edge of the sheet.
+	edge := min(min(c.x, c.y), min(Sheet.x-c.x, Sheet.y-c.y))
+	deckle := smoothstep(0.0, 0.5, edge-0.35*vnoise(c*1.7+vec2(3, 7))-0.08)
+	if deckle <= 0 {
+		return vec4(0)
+	}
+
+	// Paper: tooth, fibres, a soft light from the top left.
+	tooth := fbm(c * 1.1)
+	fib := vnoise(vec2(c.x*0.6+c.y*0.25, c.y*3.0-c.x*0.7)) * vnoise(vec2(c.x*2.6+c.y*0.6, c.y*0.5))
+	paper := vec3(0.952, 0.918, 0.842)
+	paper *= 0.94 + 0.08*tooth
+	paper *= 0.985 + 0.03*fib
+	uv := c / Sheet
+	paper *= 1.035 - 0.16*dot(uv-vec2(0.38, 0.32), uv-vec2(0.38, 0.32))
+	paper = mix(paper, paper*vec3(1.03, 1.0, 0.94), Reveal*0.5)
+
+	// Look the pigment up a little off its true place, by a noise that
+	// gives washes ragged, blooming edges.
+	wp := c + (vec2(smooth2(c*0.5+vec2(4, 1)), smooth2(c*0.5+vec2(9, 6)))-0.5)*1.8
+	w0, w1, d0, d1 := fetch(wp)
+	n := vnoise(c * 0.9)
+	wet0 := shape(dec(w0), n)
+	wet1 := shape(dec(vec4(w1.rg, 0, 0)), n)
+	dry0 := shape(dec(d0), n)
+	dry1 := shape(dec(vec4(d1.rg, 0, 0)), n)
+	wat := w1.b
+	rim := d1.b
+
+	// Dry pigment pools at the edges of where it dried, and settles into
+	// the paper's tooth. Granulating pigments settle more.
+	grain := 0.62 + 0.76*smooth2(c*1.1+vec2(11, 3))
+	g0 := mix(vec4(1), vec4(grain), vec4(0.15, 0.3, 0.85, 0.55))
+	g1 := mix(vec4(1), vec4(grain), vec4(0.75, 0.95, 0, 0))
+	dry0 *= g0
+	dry1 *= g1
+	// Wet pigment is a little paler.
+	a0 := (dry0 + wet0*0.85) * (1 + 3.0*rim)
+	a1 := (dry1 + wet1*0.85) * (1 + 3.0*rim)
+
+	// Pigments absorb light: gold, crimson, indigo, violet, viridian, sepia.
+	k := a0.r*vec3(0.04, 0.32, 1.45) +
+		a0.g*vec3(0.10, 1.55, 1.10) +
+		a0.b*vec3(1.35, 0.95, 0.28) +
+		a0.a*vec3(0.75, 1.30, 0.32) +
+		a1.r*vec3(1.30, 0.30, 0.85) +
+		a1.g*vec3(0.60, 0.88, 1.20)
+	col := paper * exp(-k*0.9)
+
+	// Gold leaf glints.
+	gold := a0.r
+	sp := pow(vnoise(c*6.0+vec2(Time*0.35, -Time*0.2)), 9.0)
+	col += vec3(1.0, 0.82, 0.45) * sp * min(gold, 1.2) * 0.9
+	col += vec3(0.08, 0.05, 0.0) * min(gold, 1.0)
+
+	// Wet paper: darker, glossy, catching the light.
+	wetAll := wat
+	col *= 1 - 0.07*wetAll*(1-Reveal)
+	e := 0.6
+	hx := water(c+vec2(e, 0)) - water(c-vec2(e, 0))
+	hy := water(c+vec2(0, e)) - water(c-vec2(0, e))
+	nrm := normalize(vec3(-hx*1.5, -hy*1.5, 1))
+	l := normalize(vec3(-0.45, -0.6, 0.66))
+	h := normalize(l + vec3(0, 0, 1))
+	spec := pow(max(dot(nrm, h), 0), 24.0) * smoothstep(0.2, 0.7, wetAll)
+	col += vec3(1.0, 0.98, 0.94) * spec * 0.12 * (1 - Reveal)
+	// Wet creature ink shimmers so it reads as danger.
+	hostile := wet0.g + wet0.b + wet0.a + wet1.r + wet1.g
+	shimmer := vnoise(c*1.6+vec2(Time*1.3, Time*0.7)) * vnoise(c*2.3-vec2(Time*0.9, 0))
+	col *= 1 - min(hostile, 1.5)*0.10*shimmer*(1-Reveal)
+
+	// A little film grain.
+	col += (hash(dstPos.xy+fract(Time)*vec2(13, 7)) - 0.5) * 0.018
+	col = clamp(col, vec3(0), vec3(1))
+	return vec4(col, 1) * deckle
+}

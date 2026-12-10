@@ -149,19 +149,30 @@ func (s *Sim) Push(x, y, r, fx, fy float64) {
 	})
 }
 
-// Burst throws the water outward from (x, y) and spins it: out is the
-// outward speed, spin the speed round (positive is clockwise on screen).
+// Burst throws the water outward from (x, y) in a ring of short jets and
+// spins it: out is the jets' speed, spin the speed round (positive is
+// clockwise on screen). Water can't simply flow out of a point, so each jet
+// becomes a pair of little whirls that carries ink outward in a petal.
 func (s *Sim) Burst(x, y, r, out, spin float64) {
-	rv := math.Max(1.5, r/VS)
-	footprintOn(VW, VH, x/VS, y/VS, rv, func(i int, w, dx, dy float32) {
-		d := float32(math.Sqrt(float64(dx*dx+dy*dy))) + 1e-3
-		nx, ny := dx/d, dy/d
-		// Strongest a little way out, none at the very centre.
-		k := w * min(1, d/float32(rv*0.25))
-		s.U[i] += (nx*float32(out) - ny*float32(spin)) * k
-		s.V[i] += (ny*float32(out) + nx*float32(spin)) * k
-	})
-	s.Soak(x, y, r, 0.3)
+	const jets = 7
+	a0 := spin * 0.01
+	for j := range jets {
+		a := a0 + float64(j)*2*math.Pi/jets + 0.35*math.Sin(float64(j)*2.7+x)
+		c, sn := math.Cos(a), math.Sin(a)
+		k := 0.75 + 0.5*math.Abs(math.Sin(float64(j)*1.9+y))
+		jx, jy := x+c*r*0.35, y+sn*r*0.35
+		s.Push(jx, jy, r*0.32, (c*out-sn*spin*0.4)*k, (sn*out+c*spin*0.4)*k)
+	}
+	if spin != 0 {
+		rv := math.Max(1.5, r/VS)
+		footprintOn(VW, VH, x/VS, y/VS, rv, func(i int, w, dx, dy float32) {
+			d := float32(math.Sqrt(float64(dx*dx+dy*dy))) + 1e-3
+			k := w * min(1, d/float32(rv*0.3))
+			s.U[i] += -dy / d * float32(spin) * k * 0.6
+			s.V[i] += dx / d * float32(spin) * k * 0.6
+		})
+	}
+	s.Soak(x, y, r, 0.35)
 }
 
 // sample reads a field at a point in cells, bilinearly, clamped to the sheet.
