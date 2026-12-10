@@ -30,6 +30,12 @@ type Renderer struct {
 	screenH    int
 	Time       float64
 	white      *ebiten.Image
+	brush      *ebiten.Shader
+	glaze      *ebiten.Image
+	vbuf       []ebiten.Vertex
+	ibuf       []uint16
+	lvbuf      []ebiten.Vertex
+	libuf      []uint16
 }
 
 // New makes a renderer.

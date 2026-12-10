@@ -36,13 +36,13 @@ type KindInfo struct {
 
 // Kinds describes every creature.
 var Kinds = [NumKinds]KindInfo{
-	Blot:     {"blot", 20, 1.6, 23, 14, ink.Crimson, 10, 4, 1.4},
-	Quill:    {"quill", 24, 1.5, 15, 10, ink.Indigo, 20, 7, 1.3},
-	Spinner:  {"spinner", 34, 1.9, 0, 12, ink.Violet, 30, 10, 1.7},
-	Splitter: {"splitter", 42, 2.5, 11, 14, ink.Viridian, 25, 9, 1.4},
-	Mite:     {"mite", 8, 1.0, 29, 8, ink.Viridian, 5, 2, 0.7},
-	Well:     {"well", 95, 3.3, 3, 16, ink.Sepia, 60, 16, 3.0},
-	Kraken:   {"kraken", 1400, 6.5, 6, 22, ink.Indigo, 2000, 0, 6},
+	Blot:     {"blot", 20, 2.0, 23, 14, ink.Crimson, 10, 4, 1.4},
+	Quill:    {"quill", 24, 1.9, 15, 10, ink.Indigo, 20, 7, 1.3},
+	Spinner:  {"spinner", 34, 2.4, 0, 12, ink.Violet, 30, 10, 1.7},
+	Splitter: {"splitter", 42, 3.1, 11, 14, ink.Viridian, 25, 9, 1.4},
+	Mite:     {"mite", 8, 1.25, 29, 8, ink.Viridian, 5, 2, 0.7},
+	Well:     {"well", 95, 4.1, 3, 16, ink.Sepia, 60, 16, 3.0},
+	Kraken:   {"kraken", 1400, 8, 6, 22, ink.Indigo, 2000, 0, 6},
 }
 
 // Creature is one ink creature on the sheet.

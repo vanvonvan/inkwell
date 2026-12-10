@@ -29,13 +29,14 @@ import (
 )
 
 type host struct {
-	out  string
-	w, h int
-	perf bool
-	only []string
-	done bool
-	err  error
-	run  *game.Run // the fight being pictured, for its markers
+	out   string
+	w, h  int
+	perf  bool
+	only  []string
+	done  bool
+	err   error
+	run   *game.Run // the fight being pictured
+	paint *render.Painter
 }
 
 var scenes = []string{"wet", "dried", "fight", "kraken"}
@@ -72,8 +73,9 @@ func paintScene(seconds float64) *ink.Sim {
 }
 
 // fight lets the bot play a page for a while.
-func fight(page int, seconds float64) *game.Run {
+func fight(page int, seconds float64) (*game.Run, *render.Painter) {
 	r := game.NewRun(11)
+	p := render.NewPainter()
 	for r.Page < page {
 		for r.Phase == game.Playing {
 			r.Step(game.Bot(r))
@@ -85,8 +87,9 @@ func fight(page int, seconds float64) *game.Run {
 	}
 	for i := 0; i < int(seconds*60) && r.Phase == game.Playing; i++ {
 		r.Step(game.Bot(r))
+		p.Feed(r, game.Dt)
 	}
-	return r
+	return r, p
 }
 
 // markers stands in for the creatures' pictures: plain discs and lines.
@@ -136,10 +139,10 @@ func (h *host) scene(name string) (*ink.Sim, render.View) {
 	case "dried":
 		return paintScene(40), render.View{Reveal: 1}
 	case "fight":
-		h.run = fight(3, 25)
+		h.run, h.paint = fight(3, 9)
 		return h.run.Ink, render.View{}
 	case "kraken":
-		h.run = fight(5, 20)
+		h.run, h.paint = fight(5, 20)
 		return h.run.Ink, render.View{}
 	}
 	return nil, render.View{}
@@ -162,20 +165,30 @@ func (h *host) Update() error {
 		if h.perf {
 			px := make([]byte, 4)
 			sync := func() { img.SubImage(image.Rect(0, 0, 1, 1)).(*ebiten.Image).ReadPixels(px) }
-			r.DrawSheet(img, s, v)
+			draw := func() {
+				r.DrawSheet(img, s, v)
+				if h.run != nil {
+					r.DrawActors(img, h.run, h.paint)
+				}
+			}
+			draw()
 			sync()
 			const n = 30
 			start := time.Now()
 			for range n {
-				r.DrawSheet(img, s, v)
+				draw()
 			}
 			sync()
 			log.Printf("%s at %dx%d: draw %.2f ms", name, h.w, h.h, float64(time.Since(start).Microseconds())/1000/n)
+			h.run = nil
 			continue
 		}
 		r.DrawSheet(img, s, v)
 		if h.run != nil {
-			markers(img, r, h.run)
+			r.DrawActors(img, h.run, h.paint)
+			if os.Getenv("MARKERS") != "" {
+				markers(img, r, h.run)
+			}
 			h.run = nil
 		}
 		h.save(img, name)

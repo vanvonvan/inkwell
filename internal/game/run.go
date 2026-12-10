@@ -462,11 +462,11 @@ func (r *Run) stepDarts() {
 			}
 		}
 		if dead {
-			size := 1.6
+			size, amt := 1.6, 0.6
 			if d.Big {
-				size = 3.4
+				size, amt = 2.4, 0.45
 			}
-			r.Ink.Splat(d.X, d.Y, size, pig, 0.6, 0.6)
+			r.Ink.Splat(d.X, d.Y, size, pig, amt, 0.6)
 			continue
 		}
 		out = append(out, d)
